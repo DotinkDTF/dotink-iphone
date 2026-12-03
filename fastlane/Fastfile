@@ -1,0 +1,85 @@
+default_platform(:ios)
+
+# I valori che arrivano dal conto GitHub: la chiave Apple e il numero del gruppo.
+def asc_key
+  {
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_filepath: ENV.fetch("ASC_KEY_PATH"),
+    duration: 1200,
+    in_house: false
+  }
+end
+
+# Permette a Xcode di creare da solo il certificato e il profilo di firma.
+def xcode_auth_args
+  [
+    "-allowProvisioningUpdates",
+    "-authenticationKeyPath", ENV.fetch("ASC_KEY_PATH"),
+    "-authenticationKeyID", ENV.fetch("ASC_KEY_ID"),
+    "-authenticationKeyIssuerID", ENV.fetch("ASC_ISSUER_ID")
+  ].join(" ")
+end
+
+# Prende il primo iPhone disponibile nel computer in nuvola, partendo dal più grande.
+def sim_device
+  wanted = ENV["SIM_DEVICE"].to_s.strip
+  return wanted unless wanted.empty?
+  list = `xcrun simctl list devices available`.to_s
+  (list[/iPhone \d+ Pro Max/, 0] || list[/iPhone \d+ Pro/, 0] || list[/iPhone [^\s(]+/, 0]).to_s.strip
+end
+
+platform :ios do
+
+  desc "Costruisce il pacchetto iPhone firmato e lo carica su App Store Connect"
+  lane :release do
+    api_key = app_store_connect_api_key(asc_key)
+
+    build_app(
+      project: "DOTiNK.xcodeproj",
+      scheme: "DOTiNK",
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: "build",
+      clean: true,
+      xcargs: xcode_auth_args,
+      export_options: {
+        signingStyle: "automatic",
+        teamId: ENV.fetch("APPLE_TEAM_ID")
+      }
+    )
+
+    upload_to_app_store(
+      api_key: api_key,
+      skip_metadata: true,
+      skip_screenshots: true,
+      force: true
+    )
+  end
+
+  desc "Apre l'app nel telefono simulato e ne fa le schermate per la scheda di Apple"
+  lane :screenshots do
+    device = sim_device
+    UI.message("Telefono simulato: #{device}")
+    output = ENV.fetch("SCREENSHOT_DIR", "screenshots")
+    FileUtils.mkdir_p(output)
+
+    sh("xcodebuild -project DOTiNK.xcodeproj -scheme DOTiNK -configuration Debug " \
+       "-destination 'platform=iOS Simulator,name=#{device}' " \
+       "-derivedDataPath build/simulator build #{xcode_auth_args}")
+
+    app = "build/simulator/Build/Products/Debug-iphonesimulator/DOTiNK.app"
+
+    sh("xcrun simctl boot '#{device}' || true")
+    sh("xcrun simctl bootstatus '#{device}' -b")
+    sh("xcrun simctl install booted '#{app}'")
+    sh("xcrun simctl launch booted it.dotink.app")
+
+    # Aspetta che il sito si sia aperto per intero prima di scattare.
+    sleep 35
+    sh("xcrun simctl io booted screenshot '#{output}/home.png'")
+
+    UI.success("Schermate salvate in #{output}")
+  end
+
+end
