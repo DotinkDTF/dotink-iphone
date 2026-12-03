@@ -1,0 +1,75 @@
+name: iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      azione:
+        description: "Cosa fare"
+        required: true
+        default: "Schermate"
+        type: choice
+        options:
+          - Schermate
+          - Costruzione e invio ad Apple
+
+jobs:
+  iphone:
+    runs-on: macos-latest
+    steps:
+      - name: Prende il progetto
+        uses: actions/checkout@v4
+
+      - name: Usa la versione più recente di Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Installa gli strumenti che servono
+        run: |
+          brew install xcodegen
+          gem install fastlane --no-document
+
+      - name: Crea il progetto Xcode
+        run: xcodegen generate
+
+      - name: Scrive la chiave Apple sul computer in nuvola
+        run: |
+          printf '%s' "$ASC_KEY_CONTENT" > "$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+        env:
+          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+
+      - name: Schermate dal telefono simulato
+        if: ${{ github.event.inputs.azione == 'Schermate' }}
+        run: fastlane screenshots
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Costruzione firmata e invio ad Apple
+        if: ${{ github.event.inputs.azione == 'Costruzione e invio ad Apple' }}
+        run: fastlane release
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Consegna le schermate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: schermate-iphone
+          path: screenshots/
+          if-no-files-found: ignore
+
+      - name: Consegna il pacchetto costruito
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacchetto-iphone
+          path: build/*.ipa
+          if-no-files-found: ignore
