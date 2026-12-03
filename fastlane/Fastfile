@@ -59,27 +59,29 @@ platform :ios do
 
   desc "Apre l'app nel telefono simulato e ne fa le schermate per la scheda di Apple"
   lane :screenshots do
-    device = sim_device
-    UI.message("Telefono simulato: #{device}")
-    output = ENV.fetch("SCREENSHOT_DIR", "screenshots")
-    FileUtils.mkdir_p(output)
+    # I comandi partono dalla cartella principale, dove c'è il progetto.
+    Dir.chdir("..") do
+      device = sim_device
+      UI.message("Telefono simulato: #{device}")
+      output = ENV.fetch("SCREENSHOT_DIR", "screenshots")
+      FileUtils.mkdir_p(output)
 
-    sh("xcodebuild -project DOTiNK.xcodeproj -scheme DOTiNK -configuration Debug " \
-       "-destination 'platform=iOS Simulator,name=#{device}' " \
-       "-derivedDataPath build/simulator build #{xcode_auth_args}")
+      sh("xcodebuild -project DOTiNK.xcodeproj -scheme DOTiNK -configuration Debug " \
+         "-destination 'platform=iOS Simulator,name=#{device}' " \
+         "-derivedDataPath build/simulator build CODE_SIGNING_ALLOWED=NO")
 
-    app = "build/simulator/Build/Products/Debug-iphonesimulator/DOTiNK.app"
+      app = "build/simulator/Build/Products/Debug-iphonesimulator/DOTiNK.app"
 
-    sh("xcrun simctl boot '#{device}' || true")
-    sh("xcrun simctl bootstatus '#{device}' -b")
-    sh("xcrun simctl install booted '#{app}'")
-    sh("xcrun simctl launch booted it.dotink.app")
+      sh("xcrun simctl boot '#{device}' || true")
+      sh("xcrun simctl bootstatus '#{device}' -b")
+      sh("xcrun simctl install booted '#{app}'")
+      sh("xcrun simctl launch booted it.dotink.app")
 
-    # Aspetta che il sito si sia aperto per intero prima di scattare.
-    sleep 35
-    sh("xcrun simctl io booted screenshot '#{output}/home.png'")
-
-    UI.success("Schermate salvate in #{output}")
+      # Aspetta che il sito si sia aperto per intero prima di scattare.
+      sleep 35
+      sh("xcrun simctl io booted screenshot '#{output}/home.png'")
+      UI.success("Schermate salvate in #{output}")
+    end
   end
 
 end
