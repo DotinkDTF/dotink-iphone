@@ -31,6 +31,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler {
   private var pageIsReady = false
   private var openPanelCompletion: (([URL]?) -> Void)?
   private var pendingDownloadName: String?
+  private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
   // MARK: - Avvio
 
@@ -374,11 +375,13 @@ extension WebViewController: WKDownloadDelegate {
     let folder = Self.downloadsFolder
     let name = downloadFileName(response: response, suggested: suggestedFilename)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    completionHandler(Self.uniqueDestination(in: folder, named: name))
+    let destination = Self.uniqueDestination(in: folder, named: name)
+    downloadDestinations[ObjectIdentifier(download)] = destination
+    completionHandler(destination)
   }
 
   func downloadDidFinish(_ download: WKDownload) {
-    guard let url = download.destinationURL else { return }
+    guard let url = downloadDestinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       self.presentActivity(items: [url], source: self.webView)
