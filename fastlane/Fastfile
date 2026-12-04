@@ -28,12 +28,57 @@ def xcode_auth_args
   ].join(" ")
 end
 
-# Per la costruzione: gruppo Apple e numero di costruzione sempre nuovo
-# (Apple rifiuta due invii con lo stesso numero).
-def archive_args
+APP_ID = "it.dotink.app"
+
+# Per la costruzione: firma manuale col certificato e il profilo appena preparati,
+# e numero di costruzione sempre nuovo (Apple rifiuta due invii con lo stesso numero).
+def archive_args(identity, profile)
   build_number = ENV["GITHUB_RUN_NUMBER"].to_s.strip
   build_number = Time.now.utc.strftime("%Y%m%d%H%M") if build_number.empty?
-  "#{xcode_auth_args} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=#{build_number}"
+  [
+    "DEVELOPMENT_TEAM=#{team_id}",
+    "CODE_SIGN_STYLE=Manual",
+    "CODE_SIGN_IDENTITY=#{identity.shellescape}",
+    "PROVISIONING_PROFILE_SPECIFIER=#{profile.shellescape}",
+    "CURRENT_PROJECT_VERSION=#{build_number}"
+  ].join(" ")
+end
+
+# Il nome esatto del certificato, letto dal file scaricato da Apple.
+def certificate_identity(path)
+  require "openssl"
+  cert = OpenSSL::X509::Certificate.new(File.binread(path))
+  cn = cert.subject.to_a.find { |name, _, _| name == "CN" }
+  UI.user_error!("Certificato senza nome") unless cn
+  cn[1]
+end
+
+# L'app usa le notifiche: l'identificativo su Apple deve averle attive.
+def enable_push_capability
+  bundle = Spaceship::ConnectAPI::BundleId.find(APP_ID)
+  UI.user_error!("Identificativo #{APP_ID} non trovato sul conto Apple") unless bundle
+  type = Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
+  return if bundle.get_capabilities.any? { |c| c.capability_type == type }
+  bundle.update_capability(type, enabled: true)
+  UI.message("Notifiche attivate sull'identificativo #{APP_ID}")
+end
+
+# Il computer in nuvola è nuovo a ogni prova e non può riusare i certificati
+# di prima: si tolgono i vecchi così Apple non arriva al numero massimo.
+def free_distribution_slot
+  types = [
+    Spaceship::ConnectAPI::Certificate::CertificateType::DISTRIBUTION,
+    Spaceship::ConnectAPI::Certificate::CertificateType::IOS_DISTRIBUTION
+  ].join(",")
+  certs = Spaceship::ConnectAPI::Certificate.all(filter: { certificateType: types })
+  certs.sort_by { |c| c.expiration_date.to_s }.first([certs.size - 1, 0].max).each do |c|
+    begin
+      c.delete!
+      UI.message("Tolto il vecchio certificato #{c.id}")
+    rescue StandardError => e
+      UI.important("Certificato #{c.id} non tolto: #{e.message}")
+    end
+  end
 end
 
 # Prende il primo iPhone simulato davvero installato (nome e numero), partendo dal più grande.
@@ -65,7 +110,28 @@ platform :ios do
   lane :release do
     root = project_root
     Dir.chdir(root) do
+      # Portachiavi temporaneo del computer in nuvola, dove finisce il certificato.
+      setup_ci(force: true)
+      keychain = File.expand_path("~/Library/Keychains/fastlane_tmp_keychain-db")
+
       api_key = app_store_connect_api_key(asc_key)
+      Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(hash: api_key)
+
+      enable_push_capability
+      free_distribution_slot
+
+      # Certificato e profilo "App Store": non servono iPhone registrati.
+      get_certificates(api_key: api_key, development: false,
+                       keychain_path: keychain, keychain_password: "")
+      identity = certificate_identity(lane_context[SharedValues::CERT_FILE_PATH])
+      get_provisioning_profile(api_key: api_key, app_identifier: APP_ID, force: true,
+                               cert_id: lane_context[SharedValues::CERT_CERTIFICATE_ID])
+      profile = lane_context[SharedValues::SIGH_NAME]
+      UI.message("Firma con: #{identity} — profilo: #{profile}")
+
+      # Il pacchetto per l'App Store usa le notifiche "di produzione".
+      entitlements = File.join(root, "DOTiNK", "DOTiNK.entitlements")
+      File.write(entitlements, File.read(entitlements).sub("<string>development</string>", "<string>production</string>"))
 
       build_app(
         project: File.join(root, "DOTiNK.xcodeproj"),
@@ -74,12 +140,12 @@ platform :ios do
         export_method: "app-store",
         output_directory: File.join(root, "build"),
         clean: true,
-        xcargs: archive_args,
-        export_xcargs: xcode_auth_args,
+        xcargs: archive_args(identity, profile),
         export_team_id: team_id,
         export_options: {
-          signingStyle: "automatic",
-          teamId: team_id
+          signingStyle: "manual",
+          teamId: team_id,
+          provisioningProfiles: { APP_ID => profile }
         }
       )
 
