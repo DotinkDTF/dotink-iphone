@@ -21,12 +21,16 @@ def xcode_auth_args
   ].join(" ")
 end
 
-# Prende il primo iPhone disponibile nel computer in nuvola, partendo dal più grande.
+# Prende il primo iPhone simulato davvero installato (nome e numero), partendo dal più grande.
 def sim_device
-  wanted = ENV["SIM_DEVICE"].to_s.strip
-  return wanted unless wanted.empty?
-  list = `xcrun simctl list devices available`.to_s
-  (list[/iPhone \d+ Pro Max/, 0] || list[/iPhone \d+ Pro/, 0] || list[/iPhone [^\s(]+/, 0]).to_s.strip
+  require "json"
+  data = JSON.parse(`xcrun simctl list devices available -j`)
+  phones = data["devices"].select { |rt, _| rt.include?("iOS") }
+                          .sort_by { |rt, _| rt.scan(/\d+/).map(&:to_i) }.reverse
+                          .flat_map { |_, list| list }
+                          .select { |d| d["name"].start_with?("iPhone") }
+  UI.user_error!("Nessun iPhone simulato installato") if phones.empty?
+  phones.find { |d| d["name"] =~ /Pro Max/ } || phones.find { |d| d["name"] =~ /Pro/ } || phones.first
 end
 
 # La cartella che contiene il progetto. fastlane può partire sia da qui sia dalla
@@ -74,18 +78,19 @@ platform :ios do
   lane :screenshots do
     Dir.chdir(project_root) do
       device = sim_device
-      UI.message("Telefono simulato: #{device}")
+      UI.message("Telefono simulato: #{device['name']} (#{device['udid']})")
+      udid = device["udid"]
       output = ENV.fetch("SCREENSHOT_DIR", "screenshots")
       FileUtils.mkdir_p(output)
 
       sh("xcodebuild -project DOTiNK.xcodeproj -scheme DOTiNK -configuration Debug " \
-         "-destination 'platform=iOS Simulator,name=#{device}' " \
+         "-destination 'platform=iOS Simulator,id=#{udid}' " \
          "-derivedDataPath build/simulator build CODE_SIGNING_ALLOWED=NO")
 
       app = "build/simulator/Build/Products/Debug-iphonesimulator/DOTiNK.app"
 
-      sh("xcrun simctl boot '#{device}' || true")
-      sh("xcrun simctl bootstatus '#{device}' -b")
+      sh("xcrun simctl boot '#{udid}' || true")
+      sh("xcrun simctl bootstatus '#{udid}' -b")
       sh("xcrun simctl install booted '#{app}'")
       sh("xcrun simctl launch booted it.dotink.app")
 
