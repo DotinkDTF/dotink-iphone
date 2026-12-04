@@ -23,6 +23,13 @@ nativa di iOS, link esterni che si aprono in Safari, allegati da fotocamera, gal
    - **Issuer ID** (un indirizzo lungo, esempio `12ab34cd-...`)
 6. Apri il file `.p8` con il Blocco note e tienilo pronto: servirà tra poco.
 
+### Valori già letti dalla pagina Apple (3 dicembre 2026)
+
+- Nome chiave: `dotink-build`, accesso **Amministrazione** ✔
+- **Key ID**: `GJ55GH36PL`
+- **Issuer ID**: `4fb87185-5746-4992-bd0f-34516ab6831f`
+- Mancano ancora: il file `.p8` (scaricabile una sola volta) e il **Team ID**.
+
 ## 2. Il numero del tuo gruppo
 
 1. Apri <https://developer.apple.com/account> e accedi.
@@ -77,7 +84,14 @@ Nella pagina dell'archivio: **Settings** → **Secrets and variables** → **Act
 
 La prima costruzione può fallire: in quel caso copiami qui il testo dell'errore e lo correggo.
 
-## 7. La scheda dell'app
+## 7. I file scaricati dentro l'app
+
+I file che il sito fa scaricare (i TXT per Roly, i PDF, l'Excel del riepilogo) finiscono
+nella cartella **Download** dell'app: si apre con l'app **File** del telefono, sotto
+*On My iPhone → DOTiNK*. Alla fine di ogni scaricamento l'app mostra anche la finestra
+di condivisione, così il file si può mandare subito su WhatsApp o in un'altra app.
+
+## 8. La scheda dell'app
 
 Su App Store Connect, dentro l'app appena creata:
 

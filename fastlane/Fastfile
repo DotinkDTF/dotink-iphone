@@ -29,38 +29,50 @@ def sim_device
   (list[/iPhone \d+ Pro Max/, 0] || list[/iPhone \d+ Pro/, 0] || list[/iPhone [^\s(]+/, 0]).to_s.strip
 end
 
+# La cartella che contiene il progetto. fastlane può partire sia da qui sia dalla
+# cartella `fastlane`: qui si risale sempre alla stessa, senza indovinare.
+def project_root
+  dir = Dir.pwd
+  5.times do
+    return dir if File.exist?(File.join(dir, "project.yml")) || File.exist?(File.join(dir, "DOTiNK.xcodeproj"))
+    dir = File.dirname(dir)
+  end
+  UI.user_error!("Progetto non trovato: manca project.yml")
+end
+
 platform :ios do
 
   desc "Costruisce il pacchetto iPhone firmato e lo carica su App Store Connect"
   lane :release do
-    api_key = app_store_connect_api_key(asc_key)
+    Dir.chdir(project_root) do
+      api_key = app_store_connect_api_key(asc_key)
 
-    build_app(
-      project: "DOTiNK.xcodeproj",
-      scheme: "DOTiNK",
-      configuration: "Release",
-      export_method: "app-store",
-      output_directory: "build",
-      clean: true,
-      xcargs: xcode_auth_args,
-      export_options: {
-        signingStyle: "automatic",
-        teamId: ENV.fetch("APPLE_TEAM_ID")
-      }
-    )
+      build_app(
+        project: "DOTiNK.xcodeproj",
+        scheme: "DOTiNK",
+        configuration: "Release",
+        export_method: "app-store",
+        output_directory: "build",
+        clean: true,
+        xcargs: xcode_auth_args,
+        export_options: {
+          signingStyle: "automatic",
+          teamId: ENV.fetch("APPLE_TEAM_ID")
+        }
+      )
 
-    upload_to_app_store(
-      api_key: api_key,
-      skip_metadata: true,
-      skip_screenshots: true,
-      force: true
-    )
+      upload_to_app_store(
+        api_key: api_key,
+        skip_metadata: true,
+        skip_screenshots: true,
+        force: true
+      )
+    end
   end
 
   desc "Apre l'app nel telefono simulato e ne fa le schermate per la scheda di Apple"
   lane :screenshots do
-    # I comandi partono dalla cartella principale, dove c'è il progetto.
-    Dir.chdir("..") do
+    Dir.chdir(project_root) do
       device = sim_device
       UI.message("Telefono simulato: #{device}")
       output = ENV.fetch("SCREENSHOT_DIR", "screenshots")
@@ -78,7 +90,7 @@ platform :ios do
       sh("xcrun simctl launch booted it.dotink.app")
 
       # Aspetta che il sito si sia aperto per intero prima di scattare.
-      sleep 35
+      sleep 45
       sh("xcrun simctl io booted screenshot '#{output}/home.png'")
       UI.success("Schermate salvate in #{output}")
     end

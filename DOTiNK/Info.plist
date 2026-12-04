@@ -44,5 +44,9 @@
 	<string>Servono la fotocamera e la galleria per allegare foto a un lavoro.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Serve la galleria per allegare foto a un lavoro.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

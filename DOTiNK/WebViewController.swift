@@ -30,6 +30,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler {
   private var deviceTokenHex: String?
   private var pageIsReady = false
   private var openPanelCompletion: (([URL]?) -> Void)?
+  private var pendingDownloadName: String?
 
   // MARK: - Avvio
 
@@ -227,6 +228,17 @@ final class WebViewController: UIViewController, WKScriptMessageHandler {
       share: function (url, text) { send({ action: 'share', url: url || '', text: text || '' }); },
       open: function (url) { send({ action: 'open', url: url || '' }); }
     };
+    // Il nome del file che il sito sta per scaricare: arriva ad Apple con il nome giusto.
+    document.addEventListener('click', function (event) {
+      var node = event.target;
+      while (node && node !== document) {
+        if (node.tagName === 'A' && node.hasAttribute && node.hasAttribute('download')) {
+          send({ action: 'downloadName', name: node.getAttribute('download') || '' });
+          return;
+        }
+        node = node.parentNode;
+      }
+    }, true);
   })();
   """
 
@@ -245,6 +257,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler {
     case "open":
       guard let string = body["url"] as? String, let url = URL(string: string) else { return }
       UIApplication.shared.open(url)
+
+    case "downloadName":
+      pendingDownloadName = body["name"] as? String
 
     default:
       break
@@ -295,6 +310,23 @@ extension WebViewController: WKNavigationDelegate {
     if (error as NSError).code != NSURLErrorCancelled { showOffline() }
   }
 
+  /// Un file richiesto dal sito: da qui in poi lo gestisce l'app, non il browser.
+  func webView(
+    _ webView: WKWebView,
+    navigationAction: WKNavigationAction,
+    didBecome download: WKDownload
+  ) {
+    download.delegate = self
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    navigationResponse: WKNavigationResponse,
+    didBecome download: WKDownload
+  ) {
+    download.delegate = self
+  }
+
   func webView(
     _ webView: WKWebView,
     decidePolicyFor navigationAction: WKNavigationAction,
@@ -324,6 +356,83 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     decisionHandler(.allow)
+  }
+}
+
+// MARK: - File scaricati dal sito
+
+extension WebViewController: WKDownloadDelegate {
+
+  /// Dove finisce il file: la cartella «Download» dentro l'app, che si vede anche
+  /// nell'app File del telefono.
+  func download(
+    _ download: WKDownload,
+    decideDestinationUsing response: URLResponse,
+    downloadURL: URL,
+    completionHandler: @escaping (URL?) -> Void
+  ) {
+    let folder = Self.downloadsFolder
+    let name = downloadFileName(response: response, downloadURL: downloadURL)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    completionHandler(Self.uniqueDestination(in: folder, named: name))
+  }
+
+  func downloadDidFinish(_ download: WKDownload) {
+    guard let url = download.destinationURL else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.presentActivity(items: [url], source: self.webView)
+    }
+  }
+
+  func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      let alert = UIAlertController(
+        title: "Download non riuscito",
+        message: "Il file non si è scaricato. Riprova.",
+        preferredStyle: .alert
+      )
+      alert.addAction(UIAlertAction(title: "OK", style: .default))
+      self.present(alert, animated: true)
+    }
+  }
+
+  private static let downloadsFolder: URL = {
+    let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return documents.appendingPathComponent("Download", isDirectory: true)
+  }()
+
+  /// Il nome scelto dal sito, altrimenti quello proposto da Apple, altrimenti dall'indirizzo.
+  private func downloadFileName(response: URLResponse, downloadURL: URL) -> String {
+    let fromSite = pendingDownloadName
+    pendingDownloadName = nil
+    let candidates: [String?] = [
+      fromSite,
+      response.suggestedFilename,
+      downloadURL.lastPathComponent
+    ]
+    let name = candidates
+      .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .first { !$0.isEmpty } ?? "download"
+    return name
+      .replacingOccurrences(of: "/", with: "-")
+      .replacingOccurrences(of: "\\", with: "-")
+      .replacingOccurrences(of: ":", with: "-")
+  }
+
+  private static func uniqueDestination(in folder: URL, named name: String) -> URL {
+    var destination = folder.appendingPathComponent(name)
+    let base = (name as NSString).deletingPathExtension
+    let ext = (name as NSString).pathExtension
+    var index = 2
+    while FileManager.default.fileExists(atPath: destination.path) {
+      let next = ext.isEmpty ? "\(base)-\(index)" : "\(base)-\(index).\(ext)"
+      destination = folder.appendingPathComponent(next)
+      index += 1
+    }
+    return destination
   }
 }
 
