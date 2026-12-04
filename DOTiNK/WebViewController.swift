@@ -368,11 +368,11 @@ extension WebViewController: WKDownloadDelegate {
   func download(
     _ download: WKDownload,
     decideDestinationUsing response: URLResponse,
-    downloadURL: URL,
+    suggestedFilename: String,
     completionHandler: @escaping (URL?) -> Void
   ) {
     let folder = Self.downloadsFolder
-    let name = downloadFileName(response: response, downloadURL: downloadURL)
+    let name = downloadFileName(response: response, suggested: suggestedFilename)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     completionHandler(Self.uniqueDestination(in: folder, named: name))
   }
@@ -405,13 +405,14 @@ extension WebViewController: WKDownloadDelegate {
   }()
 
   /// Il nome scelto dal sito, altrimenti quello proposto da Apple, altrimenti dall'indirizzo.
-  private func downloadFileName(response: URLResponse, downloadURL: URL) -> String {
+  private func downloadFileName(response: URLResponse, suggested: String) -> String {
     let fromSite = pendingDownloadName
     pendingDownloadName = nil
     let candidates: [String?] = [
       fromSite,
+      suggested,
       response.suggestedFilename,
-      downloadURL.lastPathComponent
+      response.url?.lastPathComponent
     ]
     let name = candidates
       .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -455,6 +456,8 @@ extension WebViewController: WKUIDelegate {
     return nil
   }
 
+  // Sotto iOS 18.4 il telefono apre da solo il suo pannello per allegare.
+  @available(iOS 18.4, *)
   func webView(
     _ webView: WKWebView,
     runOpenPanelWith parameters: WKOpenPanelParameters,
