@@ -11,6 +11,13 @@ def asc_key
   }
 end
 
+# Il numero del gruppo Apple (non è un dato segreto). Se il valore su GitHub
+# manca o è vuoto si usa quello del conto DOTiNK.
+def team_id
+  value = ENV["APPLE_TEAM_ID"].to_s.strip
+  value.empty? ? "X298D2MFPX" : value
+end
+
 # Permette a Xcode di creare da solo il certificato e il profilo di firma.
 def xcode_auth_args
   [
@@ -19,6 +26,14 @@ def xcode_auth_args
     "-authenticationKeyID", ENV.fetch("ASC_KEY_ID"),
     "-authenticationKeyIssuerID", ENV.fetch("ASC_ISSUER_ID")
   ].join(" ")
+end
+
+# Per la costruzione: gruppo Apple e numero di costruzione sempre nuovo
+# (Apple rifiuta due invii con lo stesso numero).
+def archive_args
+  build_number = ENV["GITHUB_RUN_NUMBER"].to_s.strip
+  build_number = Time.now.utc.strftime("%Y%m%d%H%M") if build_number.empty?
+  "#{xcode_auth_args} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=#{build_number}"
 end
 
 # Prende il primo iPhone simulato davvero installato (nome e numero), partendo dal più grande.
@@ -59,18 +74,20 @@ platform :ios do
         export_method: "app-store",
         output_directory: File.join(root, "build"),
         clean: true,
-        xcargs: xcode_auth_args,
+        xcargs: archive_args,
+        export_xcargs: xcode_auth_args,
+        export_team_id: team_id,
         export_options: {
           signingStyle: "automatic",
-          teamId: ENV.fetch("APPLE_TEAM_ID")
+          teamId: team_id
         }
       )
 
-      upload_to_app_store(
+      # Carica solo il pacchetto su App Store Connect, senza inviarlo in verifica.
+      upload_to_testflight(
         api_key: api_key,
-        skip_metadata: true,
-        skip_screenshots: true,
-        force: true
+        ipa: lane_context[SharedValues::IPA_OUTPUT_PATH],
+        skip_waiting_for_build_processing: true
       )
     end
   end
